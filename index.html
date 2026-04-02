@@ -1,0 +1,277 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>完美画圆挑战</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        /* 防止在移动端画图时页面跟着滚动 */
+        body { touch-action: none; overscroll-behavior: none; }
+        canvas { touch-action: none; }
+    </style>
+</head>
+<body class="bg-slate-100 min-h-screen flex flex-col items-center py-10 font-sans text-slate-800">
+
+    <div class="max-w-xl w-full px-4 flex flex-col items-center">
+        <h1 class="text-3xl font-bold mb-6 text-indigo-600">画圆挑战</h1>
+
+        <!-- 得分展示区 -->
+        <div class="bg-white rounded-2xl shadow-lg p-6 w-full mb-6 text-center relative overflow-hidden">
+            <div class="text-sm text-slate-400 font-medium tracking-wider mb-1">本次估算的 π 值</div>
+            <div id="current-score" class="text-6xl font-black text-slate-800 transition-colors duration-300">0.0000</div>
+            <div id="score-message" class="text-sm font-bold text-indigo-500 mt-2 h-5">准备好了吗？开始画吧！</div>
+        </div>
+
+        <!-- 画布区 -->
+        <div class="relative bg-white rounded-2xl shadow-md p-2 w-full aspect-square mb-6">
+            <div class="absolute inset-0 flex items-center justify-center pointer-events-none opacity-10">
+                <svg width="50" height="50" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle></svg>
+            </div>
+            <canvas id="drawing-board" class="w-full h-full border-2 border-dashed border-slate-200 rounded-xl cursor-crosshair bg-slate-50"></canvas>
+        </div>
+
+        <!-- 排行榜区 -->
+        <div class="bg-white rounded-2xl shadow-md w-full p-5">
+            <h2 class="text-lg font-bold flex items-center mb-4 text-slate-700">
+                <svg class="w-5 h-5 mr-2 text-yellow-500" fill="currentColor" viewBox="0 0 20 20"><path d="M9.049 2.927c.3-.921 1.603-.921 1.902 0l1.07 3.292a1 1 0 00.95.69h3.462c.969 0 1.371 1.24.588 1.81l-2.8 2.034a1 1 0 00-.364 1.118l1.07 3.292c.3.921-.755 1.688-1.54 1.118l-2.8-2.034a1 1 0 00-1.175 0l-2.8 2.034c-.784.57-1.838-.197-1.539-1.118l1.07-3.292a1 1 0 00-.364-1.118L2.98 8.72c-.783-.57-.38-1.81.588-1.81h3.461a1 1 0 00.951-.69l1.07-3.292z"></path></svg>
+                最接近真实的 π (Top 5)
+            </h2>
+            <ul id="leaderboard" class="space-y-2">
+                <!-- 列表项将由 JS 动态生成 -->
+            </ul>
+        </div>
+    </div>
+
+    <script>
+        const canvas = document.getElementById('drawing-board');
+        const ctx = canvas.getContext('2d');
+        const scoreDisplay = document.getElementById('current-score');
+        const messageDisplay = document.getElementById('score-message');
+        const leaderboardList = document.getElementById('leaderboard');
+
+        let isDrawing = false;
+        let points = [];
+        let scores = [];
+
+        // 初始化排行榜数据（尝试从 localStorage 读取）
+        try {
+            // 更换了存储 Key，避免受到旧版本数据的干扰
+            const savedScores = localStorage.getItem('perfectCircleIsoPiData');
+            if (savedScores) {
+                scores = JSON.parse(savedScores);
+                updateLeaderboardUI();
+            }
+        } catch (e) {
+            console.warn("无法读取本地存储", e);
+        }
+
+        // 设置 Canvas 实际像素尺寸 (解决高分屏模糊和坐标偏移问题)
+        function resizeCanvas() {
+            const rect = canvas.parentElement.getBoundingClientRect();
+            // 减去 padding (p-2 = 8px * 2 = 16px)
+            canvas.width = rect.width - 16;
+            canvas.height = rect.height - 16;
+        }
+        window.addEventListener('resize', resizeCanvas);
+        resizeCanvas();
+
+        // 获取精确的鼠标/触摸坐标
+        function getCoordinates(e) {
+            const rect = canvas.getBoundingClientRect();
+            // 区分触摸和鼠标事件
+            const clientX = e.touches ? e.touches[0].clientX : e.clientX;
+            const clientY = e.touches ? e.touches[0].clientY : e.clientY;
+            return {
+                x: clientX - rect.left,
+                y: clientY - rect.top
+            };
+        }
+
+        // 开始绘画
+        function startDrawing(e) {
+            e.preventDefault(); // 防止滚动
+            isDrawing = true;
+            points = [];
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            ctx.beginPath();
+            ctx.lineWidth = 4;
+            ctx.lineCap = 'round';
+            ctx.lineJoin = 'round';
+            ctx.strokeStyle = '#4f46e5'; // Indigo-600
+            
+            const pos = getCoordinates(e);
+            ctx.moveTo(pos.x, pos.y);
+            points.push(pos);
+
+            scoreDisplay.innerText = "画图...";
+            scoreDisplay.classList.remove('text-green-500', 'text-indigo-500', 'text-red-500');
+            scoreDisplay.classList.add('text-slate-300');
+            messageDisplay.innerText = "保持手稳...";
+            messageDisplay.classList.replace('text-indigo-500', 'text-slate-400');
+        }
+
+        // 绘画中
+        function draw(e) {
+            if (!isDrawing) return;
+            e.preventDefault();
+            const pos = getCoordinates(e);
+            ctx.lineTo(pos.x, pos.y);
+            ctx.stroke();
+            points.push(pos);
+        }
+
+        // 停止绘画并计算
+        function stopDrawing(e) {
+            if (!isDrawing) return;
+            e.preventDefault();
+            isDrawing = false;
+            
+            if (points.length < 20) {
+                scoreDisplay.innerText = "0.0000";
+                messageDisplay.innerText = "画得太短啦，无法构成有效面积！";
+                messageDisplay.classList.replace('text-slate-400', 'text-red-500');
+                return;
+            }
+
+            const piValue = calculatePiScore(points);
+            
+            // UI 动画和反馈
+            let displayScore = piValue > 99 ? "∞ (无效)" : piValue.toFixed(4);
+            scoreDisplay.innerText = displayScore;
+            scoreDisplay.classList.remove('text-slate-300');
+            
+            // 计算与真实 Pi 值的差距 (由于等周不等式，piValue 永远 >= Math.PI，除非有浮点误差)
+            const diff = piValue - Math.PI;
+
+            if (piValue > 10) {
+                scoreDisplay.classList.add('text-red-500');
+                messageDisplay.innerText = "形状畸形或未闭合，面积太小！";
+                messageDisplay.classList.replace('text-slate-400', 'text-red-500');
+            } else if (diff < 0.05) {
+                scoreDisplay.classList.add('text-green-500');
+                messageDisplay.innerText = "太完美了！无可挑剔的圆！";
+                messageDisplay.classList.replace('text-slate-400', 'text-green-500');
+            } else if (diff < 0.2) {
+                scoreDisplay.classList.add('text-indigo-500');
+                messageDisplay.innerText = "画得不错，非常接近极限了！";
+                messageDisplay.classList.replace('text-slate-400', 'text-indigo-500');
+            } else {
+                scoreDisplay.classList.add('text-amber-500');
+                messageDisplay.innerText = "偏差有些大，手不要抖哦！";
+                messageDisplay.classList.replace('text-slate-400', 'text-amber-500');
+            }
+
+            saveScore(piValue);
+        }
+
+        // 核心算法：基于【等周不等式】估算 π 值
+        function calculatePiScore(pts) {
+            let L = 0; // 闭合多边形周长
+            let area = 0; // 闭合多边形面积
+
+            // 1. 遍历坐标，计算强制闭合多边形的周长和面积
+            for (let i = 0; i < pts.length; i++) {
+                let nextIdx = (i + 1) % pts.length;
+                
+                let dx = pts[i].x - pts[nextIdx].x;
+                let dy = pts[i].y - pts[nextIdx].y;
+                L += Math.sqrt(dx * dx + dy * dy);
+
+                // 鞋带公式计算多边形代数面积 (Shoelace formula)
+                area += (pts[i].x * pts[nextIdx].y - pts[nextIdx].x * pts[i].y);
+            }
+            area = Math.abs(area) / 2;
+
+            if (area < 1) return 99.9999; // 面积过小，意味着用户画了一条线或乱画自交了
+
+            // 2. 根据等周不等式计算： π = L^2 / 4A
+            // 定理保证：任何非自交闭合曲线算出的值必定 >= 真实的 π
+            let piValue = (L * L) / (4 * area);
+
+            // 3. 闭合行为惩罚 (防止用户画一个带有大缺口的 C 字形，然后利用强行连线获取好成绩)
+            let firstP = pts[0];
+            let lastP = pts[pts.length - 1];
+            let gapDistance = Math.sqrt(Math.pow(firstP.x - lastP.x, 2) + Math.pow(firstP.y - lastP.y, 2));
+            
+            // 如果缺口占周长的比例过大（比如超过5%），施加倍率惩罚
+            let gapRatio = gapDistance / L;
+            if (gapRatio > 0.05) {
+                // 缺口越大，偏离真实的 π 越远
+                piValue += (gapRatio * 15);
+            }
+
+            // 防止极小概率的浮点精度误差导致小于真实 π
+            return Math.max(piValue, Math.PI);
+        }
+
+        // 保存并更新排行榜
+        function saveScore(newScore) {
+            if (newScore > 50) return; // 不记录太差或无效的成绩
+            
+            scores.push(newScore);
+            // 排行榜排序逻辑：因为值必定大于等于真实 π，直接升序排列（越小越好）
+            scores.sort((a, b) => a - b);
+            // 只保留前 5 名
+            if (scores.length > 5) {
+                scores = scores.slice(0, 5);
+            }
+
+            updateLeaderboardUI();
+
+            // 保存到本地
+            try {
+                localStorage.setItem('perfectCircleIsoPiData', JSON.stringify(scores));
+            } catch (e) {
+                console.warn("无法保存到本地存储", e);
+            }
+        }
+
+        // 更新排行榜界面
+        function updateLeaderboardUI() {
+            leaderboardList.innerHTML = '';
+            if (scores.length === 0) {
+                leaderboardList.innerHTML = '<li class="text-slate-400 text-sm text-center py-2">暂无成绩，快去挑战吧！</li>';
+                return;
+            }
+
+            scores.forEach((score, index) => {
+                const li = document.createElement('li');
+                li.className = 'flex justify-between items-center bg-slate-50 px-4 py-3 rounded-lg border border-slate-100';
+                
+                // 前三名给点特殊颜色
+                let rankColor = 'text-slate-400';
+                if (index === 0) rankColor = 'text-yellow-500 font-bold';
+                else if (index === 1) rankColor = 'text-slate-300 font-bold';
+                else if (index === 2) rankColor = 'text-amber-600 font-bold';
+
+                // 计算误差 (一定是正数)
+                let diff = (score - Math.PI).toFixed(4);
+
+                li.innerHTML = `
+                    <div class="flex items-center">
+                        <span class="w-6 text-center ${rankColor} mr-3">#${index + 1}</span>
+                        <span class="text-slate-700 font-medium">π ≈ ${score.toFixed(4)}</span>
+                    </div>
+                    <span class="font-bold text-indigo-500 text-sm">+${diff} 误差</span>
+                `;
+                leaderboardList.appendChild(li);
+            });
+        }
+
+        // 绑定事件监听 (同时支持鼠标和触摸屏)
+        canvas.addEventListener('mousedown', startDrawing);
+        canvas.addEventListener('mousemove', draw);
+        canvas.addEventListener('mouseup', stopDrawing);
+        canvas.addEventListener('mouseleave', stopDrawing);
+
+        canvas.addEventListener('touchstart', startDrawing, {passive: false});
+        canvas.addEventListener('touchmove', draw, {passive: false});
+        canvas.addEventListener('touchend', stopDrawing);
+
+        // 初始化空排行榜
+        updateLeaderboardUI();
+
+    </script>
+</body>
+</html>
